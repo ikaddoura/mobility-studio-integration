@@ -44,6 +44,7 @@ import javax.swing.GroupLayout;
 import javax.swing.GroupLayout.Alignment;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -105,6 +106,7 @@ public class GuiWithConfigEditor extends JFrame {
 	private static final JLabel lblOutputDirectory = new JLabel("Output Directory:");
 	private static final JLabel lblMemory = new JLabel("Memory:");
 	private static final JLabel lblMb = new JLabel("MB");
+	private static final JLabel lblAfterRun = new JLabel("After the run:");
 	private static final JLabel lblYouAreUsingJavaVersion = new JLabel("You are using Java version:");
 	private static final JLabel lblYouAreUsingMATSimVersion = new JLabel("You are using MATSim version:");
 
@@ -114,6 +116,9 @@ public class GuiWithConfigEditor extends JFrame {
 	private JTextField txtJvmversion;
 	private JTextField txtJvmlocation;
 	private JTextField txtOutput;
+
+	/** Shown only when MobilityStudio started this GUI. */
+	private JComboBox<MobilityStudioMessages.AfterRun> afterRunBox;
 
 	private JButton btnStartMatsim;
 	private JProgressBar progressBar;
@@ -561,6 +566,11 @@ public class GuiWithConfigEditor extends JFrame {
 		txtOutput.setText("");
 		txtOutput.setColumns(10);
 
+		afterRunBox = new JComboBox<>(MobilityStudioMessages.AfterRun.values());
+		afterRunBox.setToolTipText("What MobilityStudio does with the results when a run has finished");
+		afterRunBox.setVisible(MobilityStudioMessages.isWanted());
+		lblAfterRun.setVisible(MobilityStudioMessages.isWanted());
+
 		progressBar = new JProgressBar();
 		progressBar.setEnabled(false);
 		progressBar.setIndeterminate(true);
@@ -670,6 +680,7 @@ public class GuiWithConfigEditor extends JFrame {
 												.addComponent(lblConfigurationFile)
 												.addComponent(lblOutputDirectory)
 												.addComponent(lblMemory)
+												.addComponent(lblAfterRun)
 												.addComponent(btnStartMatsim))
 										.addPreferredGap(ComponentPlacement.RELATED)
 										.addGroup(groupLayout.createParallelGroup(Alignment.LEADING)
@@ -678,6 +689,8 @@ public class GuiWithConfigEditor extends JFrame {
 																GroupLayout.PREFERRED_SIZE)
 														.addPreferredGap(ComponentPlacement.RELATED)
 														.addComponent(lblMb))
+												.addComponent(afterRunBox, GroupLayout.PREFERRED_SIZE,
+														GroupLayout.DEFAULT_SIZE, GroupLayout.PREFERRED_SIZE)
 												.addComponent(txtMatsimversion, GroupLayout.DEFAULT_SIZE, 285,
 														Short.MAX_VALUE)
 												.addComponent(txtJvmversion, GroupLayout.DEFAULT_SIZE, 285,
@@ -746,6 +759,11 @@ public class GuiWithConfigEditor extends JFrame {
 								.addComponent(txtRam, GroupLayout.PREFERRED_SIZE, GroupLayout.DEFAULT_SIZE,
 										GroupLayout.PREFERRED_SIZE)
 								.addComponent(lblMb))
+						.addPreferredGap(ComponentPlacement.RELATED)
+						.addGroup(groupLayout.createParallelGroup(Alignment.BASELINE)
+								.addComponent(lblAfterRun)
+								.addComponent(afterRunBox, GroupLayout.PREFERRED_SIZE, GroupLayout.DEFAULT_SIZE,
+										GroupLayout.PREFERRED_SIZE))
 						.addPreferredGap(ComponentPlacement.UNRELATED)
 						.addGroup(prebuttonsParallelGroup)
 						.addPreferredGap(ComponentPlacement.UNRELATED)
@@ -857,7 +875,10 @@ public class GuiWithConfigEditor extends JFrame {
 
 	    File par = configFile.getParentFile();
 	    // Use the provided config object to get the output directory
-	    File outputDir = new File(par, config.controller().getOutputDirectory());
+	    File outputDir = new File(config.controller().getOutputDirectory());
+	    if (!outputDir.isAbsolute()) {
+	        outputDir = new File(par, config.controller().getOutputDirectory());
+	    }
 	    try {
 	        txtOutput.setText(outputDir.getCanonicalPath());
 	    } catch (IOException e1) {
@@ -881,6 +902,10 @@ public class GuiWithConfigEditor extends JFrame {
 
 		textStdOut.setText("");
 		textErrOut.setText("");
+
+		// of this run, whatever config is chosen while it runs
+		String outputDirectory = txtOutput.getText();
+		MobilityStudioMessages.sendRunStarted(outputDirectory);
 
 		String cwd = workingDirectory == null ? new File(txtConfigfilename.getText()).getParent() : workingDirectory.getAbsolutePath();
 
@@ -907,6 +932,8 @@ public class GuiWithConfigEditor extends JFrame {
 			exeRunner = null;
 
 			SwingUtilities.invokeLater(() -> {
+				MobilityStudioMessages.sendRunFinished(exitcode,
+						(MobilityStudioMessages.AfterRun) afterRunBox.getSelectedItem(), outputDirectory);
 				progressBar.setVisible(false);
 				btnStartMatsim.setText("Start MATSim");
 				btnStartMatsim.setEnabled(true);
@@ -1037,6 +1064,7 @@ public class GuiWithConfigEditor extends JFrame {
 			gui.pack();
 			gui.setLocationByPlatform(true);
 			gui.setVisible(true);
+			MobilityStudioMessages.sendHello();
 			if (configFile != null && configFile.exists()) {
 				gui.loadConfigFile(configFile);
 			}
