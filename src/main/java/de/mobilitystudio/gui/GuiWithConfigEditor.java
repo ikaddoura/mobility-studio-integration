@@ -28,8 +28,11 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Future;
@@ -70,10 +73,12 @@ import org.matsim.contrib.dvrp.run.DvrpConfigGroup;
 import org.matsim.contrib.roadpricing.RoadPricingConfigGroup;
 import org.matsim.contrib.signals.SignalSystemsConfigGroup;
 import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.ConfigWriter;
 import org.matsim.core.config.groups.QSimConfigGroup.StarttimeInterpretation;
 import org.matsim.core.config.groups.ScoringConfigGroup;
+import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
 import org.matsim.core.gbl.Gbl;
 import org.matsim.core.utils.io.IOUtils;
 
@@ -131,6 +136,8 @@ public class GuiWithConfigEditor extends JFrame {
 	Map<String, JButton> postprocessButtons = new LinkedHashMap<>();
 
 	private volatile ExeRunner exeRunner = null;
+	/** The run was asked for, but its process has not been started yet. */
+	private volatile boolean preparing = false;
 
 	private JMenuBar menuBar;
 
@@ -895,7 +902,58 @@ public class GuiWithConfigEditor extends JFrame {
 	    }
 	}
 
+	/** What the run does with an output directory that holds files. */
+	private OverwriteFileSetting overwriteSetting(Config config) {
+		// this run class does not go by the config
+		if (mainClass != null && mainClass.endsWith("RunRailsim")) return OverwriteFileSetting.deleteDirectoryIfExists;
+		return config.controller().getOverwriteFileSetting();
+	}
+
+	/** The input files of a run and its working directory: what must not be deleted with the output. */
+	private static List<File> neededBy(Config config, File configFile, String cwd) {
+		List<File> needed = new ArrayList<>();
+		needed.add(configFile);
+		needed.add(new File(cwd));
+		// Any parameter that names an existing file, also in modules this GUI does not know.
+		for (ConfigGroup module : config.getModules().values()) collectFiles(module, configFile.getParentFile(), needed);
+		return needed;
+	}
+
+	private static void collectFiles(ConfigGroup group, File base, List<File> files) {
+		for (String value : group.getParams().values()) {
+			if (value == null || value.isBlank()) continue;
+			File f = new File(value);
+			if (!f.isAbsolute()) f = new File(base, value);
+			if (f.isFile()) files.add(f);
+		}
+		for (Collection<? extends ConfigGroup> sets : group.getParameterSets().values()) {
+			for (ConfigGroup set : sets) collectFiles(set, base, files);
+		}
+	}
+
+	/**
+	 * Starts the run, after asking what to do with an output directory that holds files already.
+	 */
 	private void startMATSim() {
+		File currentConfig = new File(txtConfigfilename.getText()).getAbsoluteFile();
+		String runDirectory = workingDirectory == null ? currentConfig.getParent() : workingDirectory.getAbsolutePath();
+		OutputDirectoryCheck.Action action = OutputDirectoryCheck.Action.START;
+		try {
+			// Read again: the file may have been changed outside this GUI since it was opened.
+			Config config = ConfigUtils.createConfig();
+			ConfigUtils.loadConfig(config, currentConfig.getPath());
+			updateGuiWithConfig(config, currentConfig);
+			action = OutputDirectoryCheck.ask(this, new File(txtOutput.getText()), overwriteSetting(config),
+					neededBy(config, currentConfig, runDirectory), System.currentTimeMillis());
+		} catch (Exception e) {
+			// The run reports what is wrong with its config.
+			log.warn("Could not check the output directory before the run.", e);
+		}
+		if (action != OutputDirectoryCheck.Action.CANCEL) startMATSim(action);
+	}
+
+	private void startMATSim(OutputDirectoryCheck.Action action) {
+		preparing = true;
 		progressBar.setVisible(true);
 		progressBar.setEnabled(true);
 		this.btnStartMatsim.setEnabled(false);
@@ -905,11 +963,26 @@ public class GuiWithConfigEditor extends JFrame {
 
 		// of this run, whatever config is chosen while it runs
 		String outputDirectory = txtOutput.getText();
-		MobilityStudioMessages.sendRunStarted(outputDirectory);
 
 		String cwd = workingDirectory == null ? new File(txtConfigfilename.getText()).getParent() : workingDirectory.getAbsolutePath();
 
 		new Thread(() -> {
+			try {
+				OutputDirectoryCheck.perform(action, new File(outputDirectory));
+			} catch (IOException e) {
+				log.error("Could not clear the output directory.", e);
+				preparing = false;
+				SwingUtilities.invokeLater(() -> {
+					progressBar.setVisible(false);
+					btnStartMatsim.setEnabled(true);
+					JOptionPane.showMessageDialog(GuiWithConfigEditor.this,
+							"The output directory could not be " + (action == OutputDirectoryCheck.Action.DELETE ? "deleted" : "renamed")
+									+ "; the run was not started.\n\nError: " + e,
+							"Output Directory", JOptionPane.ERROR_MESSAGE);
+				});
+				return;
+			}
+			MobilityStudioMessages.sendRunStarted(outputDirectory);
 			String classpath = System.getProperty("java.class.path");
 			String[] cpParts = classpath.split(File.pathSeparator);
 			StringBuilder absoluteClasspath = new StringBuilder();
@@ -927,8 +1000,14 @@ public class GuiWithConfigEditor extends JFrame {
 					"--add-exports", "java.desktop/sun.java2d=ALL-UNNAMED",
 					mainClass, txtConfigfilename.getText() };
 
-			exeRunner = ExeRunner.run(cmdArgs, textStdOut, textErrOut, cwd);
-			int exitcode = exeRunner.waitForFinish();
+			ExeRunner runner = ExeRunner.run(cmdArgs, textStdOut, textErrOut, cwd);
+			exeRunner = runner;
+			preparing = false;
+			SwingUtilities.invokeLater(() -> {
+				btnStartMatsim.setText("Stop MATSim");
+				btnStartMatsim.setEnabled(true);
+			});
+			int exitcode = runner.waitForFinish();
 			exeRunner = null;
 
 			SwingUtilities.invokeLater(() -> {
@@ -952,9 +1031,6 @@ public class GuiWithConfigEditor extends JFrame {
 			}
 
 		}).start();
-
-		btnStartMatsim.setText("Stop MATSim");
-		btnStartMatsim.setEnabled(true);
 	}
 
 	public void loadConfigFile(final File configFile) {
@@ -997,7 +1073,8 @@ public class GuiWithConfigEditor extends JFrame {
 				if (!btnStartMatsim.isEnabled()) return false;
 				try {
 					SwingUtilities.invokeAndWait(() -> {
-						if (exeRunner == null) startMATSim();
+						// Without the question: the agent works on its own, and goes by the config's setting.
+						if (exeRunner == null) startMATSim(OutputDirectoryCheck.Action.START);
 					});
 				} catch (Exception ex) {
 					log.warn("Could not start MATSim from agent: " + ex.getMessage(), ex);
@@ -1005,7 +1082,7 @@ public class GuiWithConfigEditor extends JFrame {
 				}
 				// Give startMATSim's thread a moment to assign exeRunner.
 				long deadline = System.currentTimeMillis() + 5_000;
-				while (exeRunner == null && System.currentTimeMillis() < deadline) {
+				while (exeRunner == null && (preparing || System.currentTimeMillis() < deadline)) {
 					try { Thread.sleep(50); } catch (InterruptedException ie) {
 						Thread.currentThread().interrupt(); break;
 					}
