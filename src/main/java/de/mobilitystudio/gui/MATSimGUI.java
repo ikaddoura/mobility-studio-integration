@@ -35,27 +35,14 @@ public class MATSimGUI {
 
 	public static void main(String[] args) {
 		
-		// This sets up the modern FlatLaf theme based on a command-line argument.
-		// It defaults to the light theme if no argument is provided.
-	    if (args.length > 1) {
-	    	String themeClassName = args[1];
-	    	if ("com.formdev.flatlaf.FlatDarkLaf".equalsIgnoreCase(themeClassName)) {
-	    		com.formdev.flatlaf.FlatDarkLaf.setup();
-	    	} else {
-	    		// Default to light for any other theme (e.g., FlatLightLaf, system default)
-	    		com.formdev.flatlaf.FlatLightLaf.setup();
-	    	}
-	    } else {
-	    	// Fallback to the default light theme if the argument is missing.
-	    	com.formdev.flatlaf.FlatLightLaf.setup();
-	    }
+		// The theme of the MobilityStudio application that started this GUI, or a command-line argument.
+		Theme.setup(args.length > 1 ? args[1] : null);
 
 	    // This code makes the application feel more native on macOS.
 	    String os = System.getProperty("os.name").toLowerCase();
 	    if (os.contains("mac")) {
 	        System.setProperty("apple.laf.useScreenMenuBar", "true");
 	        System.setProperty("apple.awt.application.name", "MATSim Config Editor");
-	        System.setProperty("apple.awt.application.appearance", "system");
 	    }
 
 	    if (args.length > 0) {

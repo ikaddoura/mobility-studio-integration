@@ -694,12 +694,12 @@ public class MatsimCopilotPanel extends JPanel {
     // ------------------------------------------------------------- chat view
 
     private void appendUser(String text) {
-        appendStyled("You: ", new Color(0x0066CC), true);
+        appendStyled("You: ", Theme.color(0x0066CC, 0x6CB0FF), true);
         appendStyled(text + "\n\n", null, false);
     }
 
     private void appendSystem(String text) {
-        appendStyled(text + "\n", new Color(0x666666), false);
+        appendStyled(text + "\n", Theme.color(0x666666, 0xA8A8A8), false);
     }
 
     private int placeholderStart = -1;
@@ -709,7 +709,7 @@ public class MatsimCopilotPanel extends JPanel {
         StyledDocument doc = chatPane.getStyledDocument();
         try {
             placeholderStart = doc.getLength();
-            doc.insertString(doc.getLength(), "Copilot: ", boldStyle(new Color(0x008060)));
+            doc.insertString(doc.getLength(), "Copilot: ", boldStyle(Theme.color(0x008060, 0x4CC9A0)));
             int contentStart = doc.getLength();
             doc.insertString(doc.getLength(), "…\n\n", normalStyle());
             placeholderEnd = doc.getLength();
@@ -1015,13 +1015,13 @@ public class MatsimCopilotPanel extends JPanel {
     }
 
     private void appendToolCall(String name, JsonNode args) {
-        appendStyled("\u2192 ", new Color(0x884400), true);
-        appendStyled(MatsimAgentTools.describeCall(name, args) + "\n", new Color(0x884400), false);
+        appendStyled("\u2192 ", Theme.color(0x884400, 0xE0A060), true);
+        appendStyled(MatsimAgentTools.describeCall(name, args) + "\n", Theme.color(0x884400, 0xE0A060), false);
     }
 
     private void appendToolResult(String name, JsonNode result) {
         boolean isErr = result != null && result.has("error");
-        Color col = isErr ? new Color(0xCC0000) : new Color(0x666666);
+        Color col = isErr ? Theme.color(0xCC0000, 0xFF7070) : Theme.color(0x666666, 0xA8A8A8);
         String summary;
         if (isErr) {
             summary = "  \u2715 " + name + ": " + result.path("error").asText();
@@ -1058,12 +1058,12 @@ public class MatsimCopilotPanel extends JPanel {
 
     private void appendAgentThought(String text) {
         if (text == null || text.isBlank()) return;
-        appendStyled("\u270F ", new Color(0x556677), true);
-        appendStyled(text.trim() + "\n", new Color(0x556677), false);
+        appendStyled("\u270F ", Theme.color(0x556677, 0x9DB0C4), true);
+        appendStyled(text.trim() + "\n", Theme.color(0x556677, 0x9DB0C4), false);
     }
 
     private void appendAgentFinal(String text) {
-        appendStyled("Agent: ", new Color(0x008060), true);
+        appendStyled("Agent: ", Theme.color(0x008060, 0x4CC9A0), true);
         appendStyled((text == null ? "" : text) + "\n\n", null, false);
     }
 

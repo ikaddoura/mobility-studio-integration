@@ -40,6 +40,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
+import javax.swing.UIManager;
 import javax.swing.JTextField;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.TitledBorder;
@@ -56,6 +57,8 @@ import org.matsim.core.config.groups.ScoringConfigGroup.ModeParams;
 import org.matsim.core.config.groups.ScoringConfigGroup.ScoringParameterSet;
 import org.reflections.Reflections;
 import org.reflections.scanners.Scanners;
+
+import de.mobilitystudio.gui.Theme;
 
 
 /**
@@ -772,15 +775,15 @@ public class EditorDialogConfig extends JDialog {
                     if (hasChanges(group)) {
                         // This tab has changes, so we can give it a distinct color (e.g., blue)
                         // to indicate that it has modified parameters.
-                        tabbedPane.setForegroundAt(tabIndex, Color.BLUE);
+                        tabbedPane.setForegroundAt(tabIndex, Theme.color(0x0000FF, 0x7AA6FF));
                     } else {
                         // This tab has no changes from the default, so we gray it out
                         // to indicate that it contains only default values.
-                        tabbedPane.setForegroundAt(tabIndex, Color.LIGHT_GRAY);
+                        tabbedPane.setForegroundAt(tabIndex, Theme.color(0xC0C0C0, 0x777777));
                     }
                 } else {
-                    // If not in reduced config mode, all tabs are black.
-                    tabbedPane.setForegroundAt(tabIndex, Color.BLACK);
+                    // If not in reduced config mode, all tabs have the theme's text colour.
+                    tabbedPane.setForegroundAt(tabIndex, UIManager.getColor("TabbedPane.foreground"));
                 }
                 tabIndex++;
             } catch (Exception ex) {
@@ -919,7 +922,7 @@ public class EditorDialogConfig extends JDialog {
                 gbc.insets = new Insets(0, 4, 8, 4);
                 String formattedComment = "<html><p style=\"width:500px;\"><i>" + comment.replace("\n", "<br>") + "</i></p></html>";
                 JLabel commentLabel = new JLabel(formattedComment);
-                commentLabel.setForeground(Color.GRAY);
+                commentLabel.setForeground(Theme.color(0x808080, 0xA0A0A0));
                 panel.add(commentLabel, gbc);
                 gridY++;
             }
@@ -1048,7 +1051,7 @@ public class EditorDialogConfig extends JDialog {
         errorArea.setEditable(false);
         errorArea.setLineWrap(true);
         errorArea.setWrapStyleWord(true);
-        errorArea.setForeground(Color.RED.darker());
+        errorArea.setForeground(Theme.color(0xB20000, 0xFF8080));
         errorArea.setBackground(getBackground());
         errorPanel.add(new JScrollPane(errorArea), BorderLayout.CENTER);
         tabbedPane.addTab("<html><font color='red'>" + moduleName + " (Error)</font></html>", errorPanel);

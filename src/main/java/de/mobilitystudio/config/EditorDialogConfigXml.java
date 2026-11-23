@@ -1,7 +1,6 @@
 package de.mobilitystudio.config; // Or your appropriate package
 
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -37,6 +36,8 @@ import javax.swing.undo.UndoManager;
 
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigWriter;
+
+import de.mobilitystudio.gui.Theme;
 
 /**
  * A dialog for viewing and editing raw MATSim config XML with syntax highlighting.
@@ -339,10 +340,10 @@ public class EditorDialogConfigXml extends JDialog {
         StyleContext styleContext = StyleContext.getDefaultStyleContext();
         
         // Define styles
-        AttributeSet tagStyle = styleContext.addAttribute(SimpleAttributeSet.EMPTY, StyleConstants.Foreground, new Color(0, 0, 150)); // Dark Blue for tags
-        AttributeSet attrStyle = styleContext.addAttribute(SimpleAttributeSet.EMPTY, StyleConstants.Foreground, new Color(150, 0, 0)); // Dark Red for attributes
-        AttributeSet valueStyle = styleContext.addAttribute(SimpleAttributeSet.EMPTY, StyleConstants.Foreground, new Color(0, 128, 0)); // Green for values
-        AttributeSet commentStyle = styleContext.addAttribute(SimpleAttributeSet.EMPTY, StyleConstants.Foreground, Color.GRAY);
+        AttributeSet tagStyle = styleContext.addAttribute(SimpleAttributeSet.EMPTY, StyleConstants.Foreground, Theme.color(0x000096, 0x7AA6FF)); // Dark Blue for tags
+        AttributeSet attrStyle = styleContext.addAttribute(SimpleAttributeSet.EMPTY, StyleConstants.Foreground, Theme.color(0x960000, 0xFF9C8A)); // Dark Red for attributes
+        AttributeSet valueStyle = styleContext.addAttribute(SimpleAttributeSet.EMPTY, StyleConstants.Foreground, Theme.color(0x008000, 0x7CCB7C)); // Green for values
+        AttributeSet commentStyle = styleContext.addAttribute(SimpleAttributeSet.EMPTY, StyleConstants.Foreground, Theme.color(0x808080, 0x9A9A9A));
         styleContext.addAttribute(commentStyle, StyleConstants.Italic, true);
         
         // Apply styles using regex
