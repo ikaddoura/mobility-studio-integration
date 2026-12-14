@@ -90,6 +90,7 @@ import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
 import com.formdev.flatlaf.extras.FlatSVGUtils;
 
+import de.mobilitystudio.config.ConfigGroupCatalog;
 import de.mobilitystudio.config.EditorDialogConfig;
 import de.mobilitystudio.config.PopulationBasedConfigDefaults;
 import de.mobilitystudio.config.PopulationBasedConfigDefaults.PopulationScan;
@@ -506,8 +507,8 @@ public class GuiWithConfigEditor extends JFrame {
 				return;
 			}
 			try {
-				Config config = ConfigUtils.createConfig();
-				ConfigUtils.loadConfig(config, configFile.getAbsolutePath());
+				// Typed, so that e.g. multiModeDrt's drt offers its parameter sets (prebooking, ...).
+				Config config = ConfigGroupCatalog.loadTyped(configFile.getAbsolutePath());
 				EditorDialogConfig dialog = new EditorDialogConfig(GuiWithConfigEditor.this, config, configFile.getAbsolutePath());
 				dialog.setTitle("Editing: " + configFile.getName());
 				dialog.setLocationRelativeTo(GuiWithConfigEditor.this);

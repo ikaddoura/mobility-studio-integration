@@ -13,7 +13,6 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.ByteArrayInputStream;
 import java.io.StringWriter;
-import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -55,8 +54,6 @@ import org.matsim.core.config.groups.RoutingConfigGroup.TeleportedModeParams;
 import org.matsim.core.config.groups.ScoringConfigGroup.ActivityParams;
 import org.matsim.core.config.groups.ScoringConfigGroup.ModeParams;
 import org.matsim.core.config.groups.ScoringConfigGroup.ScoringParameterSet;
-import org.reflections.Reflections;
-import org.reflections.scanners.Scanners;
 
 import de.mobilitystudio.gui.Theme;
 
@@ -302,28 +299,9 @@ public class EditorDialogConfig extends JDialog {
         // 2. Get the names of all standard modules that come with a default config.
         Set<String> defaultModuleNames = ConfigUtils.createConfig().getModules().keySet();
 
-        // 3. Use Reflections to find all available ConfigGroup classes.
-        try {
-            Reflections reflections = new Reflections("org.matsim.contrib", "ch.sbb.matsim", "org.matsim.core.config.groups", Scanners.SubTypes);
-            Set<Class<? extends ConfigGroup>> moduleClasses = reflections.getSubTypesOf(ConfigGroup.class);
-
-            for (Class<? extends ConfigGroup> moduleClass : moduleClasses) {
-                if (java.lang.reflect.Modifier.isAbstract(moduleClass.getModifiers())) {
-                    continue;
-                }
-                try {
-                    ConfigGroup instance = moduleClass.getDeclaredConstructor().newInstance();
-                    allDiscoverableModules.put(instance.getName(), moduleClass);
-                } catch (Exception e) {
-                    // Silently ignore modules that cannot be instantiated.
-                }
-            }
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this,
-                "Could not scan for custom modules. The 'reflections' library might be missing.\n\n" + e.getMessage(),
-                "Discovery Error",
-                JOptionPane.WARNING_MESSAGE);
-        }
+        // 3. All modules on the classpath; not the parameter sets of other modules (as drt or prebooking),
+        //    which are added inside their module.
+        allDiscoverableModules.putAll(ConfigGroupCatalog.modulesByName());
 
         // 4. Filter out modules that are already present in the current config.
         allDiscoverableModules.keySet().removeAll(configToEdit.getModules().keySet());
@@ -508,15 +486,10 @@ public class EditorDialogConfig extends JDialog {
         JPanel addButtonsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 5));
         addButtonsPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         
-        Set<String> creatableSetTypes = discoverCreatableParameterSets(group);
-        List<String> sortedTypes = new ArrayList<>(creatableSetTypes);
-        sortedTypes.sort(String.CASE_INSENSITIVE_ORDER);
-        
-        for (final String type : sortedTypes) {
-            JButton addButton = new JButton("Add " + type + "...");
-            addButton.addActionListener(e -> onAddParameterSet(group, type));
-            addButtonsPanel.add(addButton);
-        }
+        JButton addSetButton = new JButton("Add Parameter Set...");
+        addSetButton.setToolTipText("Add one of the parameter sets that '" + group.getName() + "' knows, or one of your own");
+        addSetButton.addActionListener(e -> onChooseParameterSet(group));
+        addButtonsPanel.add(addSetButton);
         
         boolean allowParameterEditing = (level > 0) || (level == 0 && group.getClass().equals(ConfigGroup.class));
         
@@ -534,36 +507,56 @@ public class EditorDialogConfig extends JDialog {
         return addButtonsPanel;
     }
     
-    private Set<String> discoverCreatableParameterSets(ConfigGroup group) {
-        Set<String> creatableTypes = new HashSet<>();
-        try {
-            Method createMethod = group.getClass().getMethod("createParameterSet", String.class);
-            for (Method method : group.getClass().getMethods()) {
-                if (method.getName().startsWith("add") && method.getParameterCount() == 1 && ConfigGroup.class.isAssignableFrom(method.getParameterTypes()[0])) {
-                    String potentialSetName = method.getName().substring(3);
-                    if (!potentialSetName.isEmpty()) {
-                        String paramSetName = Character.toLowerCase(potentialSetName.charAt(0)) + potentialSetName.substring(1);
-                        try {
-                            if (createMethod.invoke(group, paramSetName) instanceof ConfigGroup) {
-                                creatableTypes.add(paramSetName);
-                            }
-                        } catch (Exception e) { /* Type not supported by createParameterSet */ }
-                    }
-                }
-            }
-        } catch (NoSuchMethodException e) { /* No parameter sets can be created */ }
-        return creatableTypes;
+    private static final String CUSTOM_SET = "Custom parameter set...";
+
+    /** Lets the user choose one of the sets that the group knows, or name a set of their own. */
+    private void onChooseParameterSet(ConfigGroup group) {
+        List<String> choices = new ArrayList<>();
+        boolean oneSetPerType = ConfigGroupCatalog.oneSetPerType(group);
+        for (String type : ConfigGroupCatalog.parameterSetTypes(group)) {
+            // A set that the module takes only once and that is there already: nothing to add.
+            if (oneSetPerType && !group.getParameterSets(type).isEmpty()) continue;
+            choices.add(type);
+        }
+        choices.add(CUSTOM_SET);
+
+        String message = choices.size() > 1
+                ? "Parameter sets of '" + group.getName() + "':"
+                : "'" + group.getName() + "' knows no (further) parameter sets.\nYou can add one of your own:";
+        Object choice = JOptionPane.showInputDialog(this, message, "Add Parameter Set", JOptionPane.PLAIN_MESSAGE,
+                null, choices.toArray(), choices.get(0));
+        if (choice == null) return;
+        if (!CUSTOM_SET.equals(choice)) {
+            onAddParameterSet(group, choice.toString(), false);
+            return;
+        }
+        String type = JOptionPane.showInputDialog(this,
+                "Enter the type of your parameter set (as in <parameterset type=\"...\">);\nits parameters you add afterwards with 'Add Parameter...':",
+                "Add Custom Parameter Set", JOptionPane.PLAIN_MESSAGE);
+        if (type == null || type.trim().isEmpty()) return;
+        onAddParameterSet(group, type.trim(), true);
     }
 
-    private void onAddParameterSet(ConfigGroup parentGroup, String setType) {
-        String newIdentifier = JOptionPane.showInputDialog(this, "Enter identifier for new '" + setType + "':", "Add Parameter Set", JOptionPane.PLAIN_MESSAGE);
-        if (newIdentifier == null || newIdentifier.trim().isEmpty()) return;
-        newIdentifier = newIdentifier.trim();
-
+    /**
+     * @param custom a set of the user's own: one that the group does not know is made as an empty set
+     */
+    private void onAddParameterSet(ConfigGroup parentGroup, String setType, boolean custom) {
         try {
-            ConfigGroup newSet = parentGroup.createParameterSet(setType);
-            if (!setIdentifierForNewSet(newSet, newIdentifier)) {
-                System.err.println("Could not set identifier for the new set of type '" + setType + "'.");
+            ConfigGroup newSet;
+            try {
+                newSet = parentGroup.createParameterSet(setType);
+            } catch (RuntimeException e) {
+                if (!custom) throw e;
+                newSet = new ConfigGroup(setType);
+            }
+            // Sets with a name or mode (mode params, activity params, drt, ...) get one; others, as prebooking,
+            // are added with their defaults right away.
+            if (hasIdentifier(newSet)) {
+                String current = identifierOf(newSet);
+                Object input = JOptionPane.showInputDialog(this, "Enter identifier for new '" + setType + "':",
+                        "Add Parameter Set", JOptionPane.PLAIN_MESSAGE, null, null, current == null ? "" : current);
+                if (input == null || input.toString().trim().isEmpty()) return;
+                setIdentifierForNewSet(newSet, input.toString().trim());
             }
 
             if (newSet instanceof ScoringParameterSet) {
@@ -571,8 +564,20 @@ public class EditorDialogConfig extends JDialog {
                 for (String act : new String[]{"home", "work", "education", "shop", "other"}) newScoringSet.addActivityParams(new ActivityParams(act));
                 for (String mode : new String[]{"car", "pt", "walk", "bike"}) newScoringSet.addModeParams(new ModeParams(mode));
             }
-            parentGroup.addParameterSet(newSet);
+            try {
+                parentGroup.addParameterSet(newSet);
+            } catch (RuntimeException e) {
+                if (!custom) throw e;
+                // Typed modules, as drt, check the types of their sets.
+                JOptionPane.showMessageDialog(this, "'" + parentGroup.getName() + "' (" + parentGroup.getClass().getSimpleName()
+                        + ") accepts only the parameter sets it knows, not '" + setType + "'.", "Add Custom Parameter Set",
+                        JOptionPane.WARNING_MESSAGE);
+                return;
+            }
             saveAndRefresh();
+        } catch (IllegalStateException e) {
+            // e.g. DRT takes only one insertion search: the other one has to go first.
+            JOptionPane.showMessageDialog(this, "Could not add '" + setType + "':\n" + e.getMessage(), "Add Parameter Set", JOptionPane.WARNING_MESSAGE);
         } catch (Exception e) {
             e.printStackTrace();
             JOptionPane.showMessageDialog(this, "Failed to add parameter set of type '" + setType + "'.\nError: " + e.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
@@ -642,12 +647,9 @@ public class EditorDialogConfig extends JDialog {
             StringWriter stringWriter = new StringWriter();
             new ConfigWriter(original).writeStream(stringWriter);
             String configAsString = stringWriter.toString();
-            ByteArrayInputStream bais = new ByteArrayInputStream(configAsString.getBytes(StandardCharsets.UTF_8));
-//            Config clonedConfig = ConfigUtils.createConfig();
-            Config clonedConfig = new Config(); 
-
-            new ConfigReader(clonedConfig).parse(bais);
-            return clonedConfig;
+            // Typed as the original, so that Cancel restores the modules with their classes.
+            return ConfigGroupCatalog.readTyped(Config::new, c -> new ConfigReader(c).parse(
+                    new ByteArrayInputStream(configAsString.getBytes(StandardCharsets.UTF_8))));
         } catch (Exception e) { throw new RuntimeException("Could not clone MATSim config object.", e); }
     }
     
@@ -664,10 +666,9 @@ public class EditorDialogConfig extends JDialog {
         if (updatedXml != null) {
             try {
                 
-                Config newConfig = ConfigUtils.createConfig();
-
-                ByteArrayInputStream bais = new ByteArrayInputStream(updatedXml.getBytes(StandardCharsets.UTF_8));
-                new ConfigReader(newConfig).parse(bais);
+                // Typed, as when the editor was opened.
+                Config newConfig = ConfigGroupCatalog.readTyped(ConfigUtils::createConfig, c -> new ConfigReader(c).parse(
+                        new ByteArrayInputStream(updatedXml.getBytes(StandardCharsets.UTF_8))));
 
                 // Rebuild the main config object. It now contains the user's values
                 // AND all the original comments.
@@ -715,27 +716,13 @@ public class EditorDialogConfig extends JDialog {
 
         // 3. Next, discover all other available modules (contribs, extensions)
         //    using the same reflection mechanism as the "Add Custom Module" feature.
-        try {
-            Reflections reflections = new Reflections("org.matsim.contrib", "ch.sbb.matsim", "org.matsim.core.config.groups", Scanners.SubTypes);
-            Set<Class<? extends ConfigGroup>> moduleClasses = reflections.getSubTypesOf(ConfigGroup.class);
-
-            for (Class<? extends ConfigGroup> moduleClass : moduleClasses) {
-                // Skip abstract classes and modules we already have from the default config.
-                if (java.lang.reflect.Modifier.isAbstract(moduleClass.getModifiers())) {
-                    continue;
-                }
-                try {
-                    ConfigGroup instance = moduleClass.getDeclaredConstructor().newInstance();
-                    // Add it if it's not already in our map.
-                    if (!defaultConfigGroups.containsKey(instance.getName())) {
-                        defaultConfigGroups.put(instance.getName(), instance);
-                    }
-                } catch (Exception e) {
-                    // Silently ignore modules that cannot be instantiated.
-                }
+        for (Class<? extends ConfigGroup> moduleClass : ConfigGroupCatalog.groupsByName().values()) {
+            try {
+                ConfigGroup instance = moduleClass.getDeclaredConstructor().newInstance();
+                defaultConfigGroups.putIfAbsent(instance.getName(), instance);
+            } catch (Exception e) {
+                // Silently ignore modules that cannot be instantiated.
             }
-        } catch (Exception e) {
-            System.err.println("Warning: Could not scan for all module types to reload comments. " + e.getMessage());
         }
 
         // 4. Iterate through the modules in our *current* config and restore comments.
@@ -945,9 +932,29 @@ public class EditorDialogConfig extends JDialog {
         if (set instanceof StrategySettings) return ((StrategySettings) set).getStrategyName();
         if (set instanceof TeleportedModeParams) return ((TeleportedModeParams) set).getMode();
         if (set instanceof ScoringParameterSet) return ((ScoringParameterSet) set).getSubpopulation();
+        // e.g. "drt: drt_feeder", so that several drt modes can be told apart
+        String mode = set.getParams().get("mode");
+        if (mode != null && !mode.isEmpty() && !mode.equals(set.getName())) return set.getName() + ": " + mode;
         return set.getName();
     }
     
+    private static boolean hasIdentifier(ConfigGroup set) {
+        return set instanceof ModeParams || set instanceof ActivityParams || set instanceof StrategySettings
+                || set instanceof TeleportedModeParams || set instanceof ScoringParameterSet
+                || set.getParams().containsKey("name") || set.getParams().containsKey("mode");
+    }
+
+    /** The set's current name or mode, the default for a new one; {@code null} if it has none. */
+    private static String identifierOf(ConfigGroup set) {
+        if (set instanceof ModeParams) return ((ModeParams) set).getMode();
+        if (set instanceof ActivityParams) return ((ActivityParams) set).getActivityType();
+        if (set instanceof StrategySettings) return ((StrategySettings) set).getStrategyName();
+        if (set instanceof TeleportedModeParams) return ((TeleportedModeParams) set).getMode();
+        if (set instanceof ScoringParameterSet) return ((ScoringParameterSet) set).getSubpopulation();
+        if (set.getParams().containsKey("name")) return set.getParams().get("name");
+        return set.getParams().get("mode");
+    }
+
     private boolean setIdentifierForNewSet(ConfigGroup set, String identifier) {
         if (set instanceof ModeParams) { ((ModeParams) set).setMode(identifier); return true; }
         if (set instanceof ActivityParams) { ((ActivityParams) set).setActivityType(identifier); return true; }
