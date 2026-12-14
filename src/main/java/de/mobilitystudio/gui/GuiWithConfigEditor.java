@@ -19,9 +19,11 @@
 
 package de.mobilitystudio.gui;
 
+import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Desktop;
 import java.awt.Image;
+import java.awt.Taskbar;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -29,10 +31,12 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Future;
@@ -82,6 +86,7 @@ import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
 import org.matsim.core.gbl.Gbl;
 import org.matsim.core.utils.io.IOUtils;
 
+import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
 import com.formdev.flatlaf.extras.FlatSVGUtils;
 
@@ -648,6 +653,13 @@ public class GuiWithConfigEditor extends JFrame {
 		JLabel logoLabel = new JLabel();
 		try {
 			FlatSVGIcon logoIcon = new FlatSVGIcon("logos/matsim_logo.svg").derive(0.1f);
+			if (FlatLaf.isLafDark()) {
+				// The logo's dark blue is hard to see on a dark background: lighter blues there.
+				logoIcon.setColorFilter(new FlatSVGIcon.ColorFilter()
+						.add(new Color(0x3264af), new Color(0x6F9FE6))
+						.add(new Color(0x3263ae), new Color(0x6F9FE6))
+						.add(new Color(0x659cc5), new Color(0x8CC0EA)));
+			}
 			logoLabel.setIcon(logoIcon);
 			logoLabel.setToolTipText("MATSim - Multi-Agent Transport Simulation");
 		} catch (Exception ex) {
@@ -811,12 +823,55 @@ public class GuiWithConfigEditor extends JFrame {
 		menuBar = new JMenuBar();
 		setJMenuBar(menuBar);
 
-		// Set the window/taskbar icon (multi-resolution)
-//		try {
-//			setIconImages(FlatSVGUtils.createWindowIconImages("/logos/matsim_logo.svg"));
-//		} catch (Exception ex) {
-//			log.warn("Could not set window icon from MATSim logo: " + ex.getMessage());
-//		}
+		setMatsimIcon(this);
+	}
+
+	/**
+	 * Sets the MATSim icon for the window (Windows, Linux) and for the Dock or taskbar (macOS), in place of
+	 * Java's.
+	 */
+	static void setMatsimIcon(java.awt.Window window) {
+		try {
+			List<Image> images = FlatSVGUtils.createWindowIconImages("/logos/matsim_icon.svg");
+			window.setIconImages(images);
+			if (Taskbar.isTaskbarSupported() && Taskbar.getTaskbar().isSupported(Taskbar.Feature.ICON_IMAGE)) {
+				// FlatSVGIcon rather than FlatSVGUtils.svg2image: the latter needs jsvg, which is only a runtime
+				// dependency, to compile.
+				Taskbar.getTaskbar().setIconImage(new FlatSVGIcon("logos/matsim_icon.svg", 256, 256).getImage());
+			}
+		} catch (Exception ex) {
+			log.warn("Could not set the MATSim window icon: " + ex.getMessage());
+		}
+	}
+
+	/**
+	 * The MATSim config files directly in the given directory: the .xml and .xml.gz files whose root element is
+	 * {@code <config>}.
+	 */
+	static List<File> findConfigFiles(File dir) {
+		List<File> configs = new ArrayList<>();
+		File[] files = dir == null ? null : dir.listFiles();
+		if (files == null) return configs;
+		Arrays.sort(files);
+		for (File f : files) {
+			String name = f.getName().toLowerCase(Locale.ROOT);
+			if (!f.isFile() || !(name.endsWith(".xml") || name.endsWith(".xml.gz"))) continue;
+			if (isConfigFile(f)) configs.add(f);
+		}
+		return configs;
+	}
+
+	private static boolean isConfigFile(File f) {
+		try (BufferedReader reader = IOUtils.getBufferedReader(f.toURI().toURL())) {
+			// The root element comes after the XML declaration, the DOCTYPE and comments: look at the start only.
+			char[] buffer = new char[4096];
+			int n = reader.read(buffer);
+			if (n <= 0) return false;
+			String head = new String(buffer, 0, n);
+			return head.contains("<!DOCTYPE config") || head.matches("(?s).*<config[\\s>].*");
+		} catch (Exception ex) {
+			return false;
+		}
 	}
 	
 	/**
@@ -1144,6 +1199,14 @@ public class GuiWithConfigEditor extends JFrame {
 			MobilityStudioMessages.sendHello();
 			if (configFile != null && configFile.exists()) {
 				gui.loadConfigFile(configFile);
+			} else {
+				// Only one config in the directory the GUI was started in: that one.
+				List<File> configs = findConfigFiles(new File(System.getProperty("user.dir")));
+				if (configs.size() == 1) {
+					log.info("Selecting the only config file in the working directory: " + configs.get(0));
+					gui.lastUsedDirectory = configs.get(0).getParentFile();
+					gui.loadConfigFile(configs.get(0));
+				}
 			}
 			return gui;
 		});

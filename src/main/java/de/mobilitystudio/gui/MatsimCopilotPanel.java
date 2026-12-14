@@ -31,6 +31,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -113,14 +114,14 @@ public class MatsimCopilotPanel extends JPanel {
     /** Provider definitions. */
     private enum Provider {
         OPENAI("OpenAI", "https://api.openai.com/v1/chat/completions",
-                new String[] { "gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "o4-mini" }, true),
+                new String[] { "gpt-5", "gpt-5-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini" }, true),
         ANTHROPIC("Anthropic", "https://api.anthropic.com/v1/messages",
-                new String[] { "claude-sonnet-4-20250514", "claude-opus-4-20250514", "claude-3-5-sonnet-latest",
-                        "claude-3-5-haiku-latest" },
+                new String[] { "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5" },
                 true),
         GEMINI("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                new String[] { "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite",
-                        "gemini-2.0-flash", "gemini-2.0-flash-lite" }, true),
+                // The live list is fetched from Google once a key is stored; these are only the fallback.
+                new String[] { "gemini-2.5-flash", "gemini-3-pro-preview", "gemini-2.5-pro",
+                        "gemini-2.5-flash-lite" }, true),
         OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1/chat/completions",
                 new String[] { "openai/gpt-4o", "anthropic/claude-sonnet-4", "google/gemini-2.5-pro",
                         "moonshotai/kimi-k2.6", "moonshotai/kimi-k2",
@@ -449,7 +450,127 @@ public class MatsimCopilotPanel extends JPanel {
             statusLabel.setText(p.needsKey && savedKey.isEmpty()
                     ? "No API key stored for " + p.label
                     : " ");
+            refreshRemoteModels(p, savedKey);
         }
+    }
+
+    /** Model lists fetched from the providers in this session, so that switching back does not ask again. */
+    private final Map<Provider, String[]> fetchedModels = new java.util.EnumMap<>(Provider.class);
+
+    /**
+     * Asks the provider in the background which models it offers now, and puts them in the model box. The built-in
+     * list stays when the provider cannot be asked (no key, offline, error).
+     */
+    private void refreshRemoteModels(Provider p, String apiKey) {
+        String[] cached = fetchedModels.get(p);
+        if (cached != null) {
+            showModels(p, cached);
+            return;
+        }
+        if (p.needsKey && p != Provider.OPENROUTER && apiKey.isEmpty()) return;
+        new SwingWorker<String[], Void>() {
+            @Override protected String[] doInBackground() {
+                return fetchRemoteModels(p, apiKey);
+            }
+            @Override protected void done() {
+                try {
+                    String[] models = get();
+                    if (models == null || models.length == 0) return;
+                    fetchedModels.put(p, models);
+                    if (providerBox.getSelectedItem() == p) {
+                        showModels(p, models);
+                        statusLabel.setText(p.label + ": " + models.length + " model(s) available.");
+                    }
+                } catch (Exception ignore) {
+                    // keep the built-in list
+                }
+            }
+        }.execute();
+    }
+
+    private void showModels(Provider p, String[] models) {
+        String savedModel = prefs.get(PREF_MODEL + p.name(), models[0]);
+        boolean prev = suppressEvents;
+        suppressEvents = true;
+        try {
+            modelBox.removeAllItems();
+            for (String m : models) modelBox.addItem(m);
+            // A model that the provider no longer lists stays as typed text, so that the user sees what is set.
+            modelBox.setSelectedItem(savedModel);
+        } finally {
+            suppressEvents = prev;
+        }
+    }
+
+    /**
+     * The chat models the provider offers, newest first where the names tell; {@code null} if it could not be asked.
+     */
+    static String[] fetchRemoteModels(Provider p, String apiKey) {
+        try {
+            HttpRequest.Builder b;
+            switch (p) {
+                case GEMINI:
+                    b = HttpRequest.newBuilder(URI.create(
+                            "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"))
+                            .header("x-goog-api-key", apiKey);
+                    break;
+                case OPENAI:
+                    b = HttpRequest.newBuilder(URI.create("https://api.openai.com/v1/models"))
+                            .header("Authorization", "Bearer " + apiKey);
+                    break;
+                case ANTHROPIC:
+                    b = HttpRequest.newBuilder(URI.create("https://api.anthropic.com/v1/models?limit=1000"))
+                            .header("x-api-key", apiKey)
+                            .header("anthropic-version", "2023-06-01");
+                    break;
+                case OPENROUTER:
+                    b = HttpRequest.newBuilder(URI.create("https://openrouter.ai/api/v1/models"));
+                    break;
+                default:
+                    return null;
+            }
+            HttpResponse<String> resp = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
+                    .send(b.timeout(Duration.ofSeconds(10)).GET().build(), HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() / 100 != 2) return null;
+            return parseModelList(p, new com.fasterxml.jackson.databind.ObjectMapper().readTree(resp.body()));
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    static String[] parseModelList(Provider p, com.fasterxml.jackson.databind.JsonNode root) {
+        List<String> names = new ArrayList<>();
+        if (p == Provider.GEMINI) {
+            // {"models":[{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent",...]}]}
+            for (com.fasterxml.jackson.databind.JsonNode m : root.path("models")) {
+                boolean chat = false;
+                for (com.fasterxml.jackson.databind.JsonNode method : m.path("supportedGenerationMethods")) {
+                    if ("generateContent".equals(method.asText())) chat = true;
+                }
+                String name = m.path("name").asText("").replaceFirst("^models/", "");
+                if (chat && name.startsWith("gemini") && !name.matches(".*(tts|image|embedding|audio|live).*")) {
+                    names.add(name);
+                }
+            }
+        } else {
+            // OpenAI, Anthropic, OpenRouter: {"data":[{"id":"..."}]}
+            for (com.fasterxml.jackson.databind.JsonNode m : root.path("data")) {
+                String id = m.path("id").asText("");
+                if (id.isEmpty()) continue;
+                if (p == Provider.OPENAI && !id.matches("(gpt-|o\\d|chatgpt-).*")) continue;
+                if (p == Provider.OPENAI && id.matches(".*(audio|realtime|tts|transcribe|image|search|instruct).*")) continue;
+                names.add(id);
+            }
+        }
+        if (p == Provider.GEMINI || p == Provider.OPENAI) {
+            // Newer versions have higher numbers in their names: those first.
+            names.sort(Collections.reverseOrder());
+        }
+        // Anthropic and OpenRouter list their newest models first already.
+        return names.toArray(new String[0]);
     }
 
     /**
@@ -485,6 +606,9 @@ public class MatsimCopilotPanel extends JPanel {
         String key = new String(apiKeyField.getPassword()).trim();
         prefs.put(PREF_KEY + p.name(), key);
         statusLabel.setText("API key for " + p.label + " saved locally.");
+        // With the new key the provider may offer other models.
+        fetchedModels.remove(p);
+        refreshRemoteModels(p, key);
     }
 
     private void restoreFromPrefs() {
@@ -1345,7 +1469,7 @@ body.append("{\"role\":\"system\",\"content\":").append(jsonStr(sysPrompt)).appe
                 case 404:
                     return "Gemini: model '" + model + "' is not available (404 NOT_FOUND).\n"
                             + "Likely the model name was renamed or deprecated. Pick a current model from the\n"
-                            + "Settings dropdown - good defaults today are 'gemini-2.5-flash' or 'gemini-2.5-pro'.\n"
+                            + "Settings dropdown (it lists the models Google offers for your key once the key is saved).\n"
                             + "(Underlying message: " + shorten(message, 200) + ")";
                 case 429:
                     return "Gemini: rate limit / quota exceeded (429 " + statusName + ")."

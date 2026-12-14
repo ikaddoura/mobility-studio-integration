@@ -599,12 +599,12 @@ public class EditorDialogConfig extends JDialog {
                 headerPanel.add(removeModuleButton, BorderLayout.EAST);
             }
             
-            headerPanel.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Color.GRAY));
+            headerPanel.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.color(0x808080, 0x5A5A5A)));
             groupPanel.add(headerPanel, BorderLayout.NORTH);
             groupPanel.setBorder(new EmptyBorder(10, 0, 10, 0));
         } else {
             String title = " " + getSetIdentifier(group) + " ";
-            groupPanel.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), title, TitledBorder.LEADING, TitledBorder.TOP, null, Color.BLUE.darker()));
+            groupPanel.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), title, TitledBorder.LEADING, TitledBorder.TOP, null, Theme.color(0x0000B2, 0x8CB4FF)));
             JButton removeSetButton = createRemoveButton("Remove this parameter set");
             removeSetButton.addActionListener(e -> {
                 if (JOptionPane.showConfirmDialog(this, "Remove set '" + getSetIdentifier(group) + "'?", "Confirm", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
@@ -801,7 +801,7 @@ public class EditorDialogConfig extends JDialog {
         JButton removeButton;
         java.net.URL iconURL = getClass().getResource("/org/matsim/studio/icons/remove.png");
         if (iconURL != null) removeButton = new JButton(new ImageIcon(iconURL));
-        else { removeButton = new JButton("X"); removeButton.setForeground(Color.RED); }
+        else { removeButton = new JButton("X"); removeButton.setForeground(Theme.color(0xFF0000, 0xFF7070)); }
         removeButton.setToolTipText(tooltip);
         removeButton.setMargin(new Insets(0, 2, 0, 2));
         removeButton.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
