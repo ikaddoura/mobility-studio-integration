@@ -1,0 +1,60 @@
+# Builds the executable jar (as "mvn clean package" does locally) for a tag or a release, and attaches it to the
+# GitHub release of that tag; the release is made if there is none yet.
+#
+# Either push a tag:            git tag v1.9.0 && git push origin v1.9.0
+# or make a release on GitHub (Releases > Draft a new release, with a new tag).
+#
+# The jar gets the tag's version (v1.9.0 -> mobility-studio-integration-1.9.0.jar), whatever pom.xml says.
+
+name: Release
+
+on:
+  push:
+    tags: [ 'v*', '[0-9]*' ]
+  release:
+    types: [ published ]
+
+permissions:
+  contents: write # to make the release and attach the jar
+
+# A release made on GitHub with a new tag starts this twice (tag and release): one after the other, not at once.
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout git repo
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          java-version: 21
+          distribution: 'zulu'
+          cache: 'maven'
+
+      - name: Version from the tag
+        id: version
+        run: |
+          TAG="${{ github.event.release.tag_name || github.ref_name }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build the jar
+        run: |
+          mvn -B versions:set -DnewVersion=${{ steps.version.outputs.version }} -DgenerateBackupPoms=false
+          mvn -B clean package
+
+      - name: Attach the jar to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          JAR: mobility-studio-integration-${{ steps.version.outputs.version }}.jar
+        run: |
+          ls -la "$JAR"
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes --verify-tag
+          gh release upload "$TAG" "$JAR" --clobber
