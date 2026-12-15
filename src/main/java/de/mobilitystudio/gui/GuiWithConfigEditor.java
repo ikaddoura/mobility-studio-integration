@@ -23,7 +23,6 @@ import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Desktop;
 import java.awt.Image;
-import java.awt.Taskbar;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -828,18 +827,14 @@ public class GuiWithConfigEditor extends JFrame {
 	}
 
 	/**
-	 * Sets the MATSim icon for the window (Windows, Linux) and for the Dock or taskbar (macOS), in place of
+	 * Sets the MATSim icon for the window (Windows, Linux) and for the Dock (macOS), in place of
 	 * Java's.
 	 */
 	static void setMatsimIcon(java.awt.Window window) {
 		try {
 			List<Image> images = FlatSVGUtils.createWindowIconImages("/logos/matsim_icon.svg");
 			window.setIconImages(images);
-			if (Taskbar.isTaskbarSupported() && Taskbar.getTaskbar().isSupported(Taskbar.Feature.ICON_IMAGE)) {
-				// FlatSVGIcon rather than FlatSVGUtils.svg2image: the latter needs jsvg, which is only a runtime
-				// dependency, to compile.
-				Taskbar.getTaskbar().setIconImage(new FlatSVGIcon("logos/matsim_icon.svg", 256, 256).getImage());
-			}
+			MacDock.setGuiIcon();
 		} catch (Exception ex) {
 			log.warn("Could not set the MATSim window icon: " + ex.getMessage());
 		}
@@ -1048,15 +1043,18 @@ public class GuiWithConfigEditor extends JFrame {
 				}
 				absoluteClasspath.append(new File(cpPart).getAbsolutePath());
 			}
-			String[] cmdArgs = new String[] { txtJvmlocation.getText(),
+			List<String> cmdArgs = new ArrayList<>();
+			cmdArgs.add(txtJvmlocation.getText());
+			cmdArgs.addAll(MacDock.runOptions());
+			cmdArgs.addAll(List.of(
 					"-cp", absoluteClasspath.toString(),
 					"-Xmx" + txtRam.getText() + "m",
 					"--add-exports", "java.base/java.lang=ALL-UNNAMED",
 					"--add-exports", "java.desktop/sun.awt=ALL-UNNAMED",
 					"--add-exports", "java.desktop/sun.java2d=ALL-UNNAMED",
-					mainClass, txtConfigfilename.getText() };
+					mainClass, txtConfigfilename.getText()));
 
-			ExeRunner runner = ExeRunner.run(cmdArgs, textStdOut, textErrOut, cwd);
+			ExeRunner runner = ExeRunner.run(cmdArgs.toArray(new String[0]), textStdOut, textErrOut, cwd);
 			exeRunner = runner;
 			preparing = false;
 			SwingUtilities.invokeLater(() -> {

@@ -35,6 +35,9 @@ public class MATSimGUI {
 
 	public static void main(String[] args) {
 		
+		// Before the theme, which loads AWT: from then on the name is fixed.
+		MacDock.setGuiName();
+
 		// The theme of the MobilityStudio application that started this GUI, or a command-line argument.
 		Theme.setup(args.length > 1 ? args[1] : null);
 
@@ -42,7 +45,6 @@ public class MATSimGUI {
 	    String os = System.getProperty("os.name").toLowerCase();
 	    if (os.contains("mac")) {
 	        System.setProperty("apple.laf.useScreenMenuBar", "true");
-	        System.setProperty("apple.awt.application.name", "MATSim Config Editor");
 	    }
 
 	    if (args.length > 0) {
