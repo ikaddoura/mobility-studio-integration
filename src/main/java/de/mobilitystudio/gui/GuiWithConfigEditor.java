@@ -150,6 +150,8 @@ public class GuiWithConfigEditor extends JFrame {
 	private final String mainClass;
 
 	private File configFile;
+	/** The run ID in the config, {@code null} if it has none. */
+	private String runId;
 	private File lastUsedDirectory;
 
 	/**
@@ -930,6 +932,7 @@ public class GuiWithConfigEditor extends JFrame {
 	private void updateGuiWithConfig(Config config, File configFile) {
 		
 	    txtConfigfilename.setText(configFile.getAbsolutePath());
+	    runId = config.controller().getRunId();
 
 	    File par = configFile.getParentFile();
 	    // Use the provided config object to get the output directory
@@ -1014,6 +1017,7 @@ public class GuiWithConfigEditor extends JFrame {
 
 		// of this run, whatever config is chosen while it runs
 		String outputDirectory = txtOutput.getText();
+		String runName = MacDock.runName(runId, new File(outputDirectory));
 
 		String cwd = workingDirectory == null ? new File(txtConfigfilename.getText()).getParent() : workingDirectory.getAbsolutePath();
 
@@ -1043,9 +1047,8 @@ public class GuiWithConfigEditor extends JFrame {
 				}
 				absoluteClasspath.append(new File(cpPart).getAbsolutePath());
 			}
-			List<String> cmdArgs = new ArrayList<>();
-			cmdArgs.add(txtJvmlocation.getText());
-			cmdArgs.addAll(MacDock.runOptions());
+			MacDock.Launcher launcher = MacDock.launcher(txtJvmlocation.getText(), runName);
+			List<String> cmdArgs = new ArrayList<>(launcher.command());
 			cmdArgs.addAll(List.of(
 					"-cp", absoluteClasspath.toString(),
 					"-Xmx" + txtRam.getText() + "m",
@@ -1062,6 +1065,7 @@ public class GuiWithConfigEditor extends JFrame {
 				btnStartMatsim.setEnabled(true);
 			});
 			int exitcode = runner.waitForFinish();
+			launcher.close();
 			exeRunner = null;
 
 			SwingUtilities.invokeLater(() -> {

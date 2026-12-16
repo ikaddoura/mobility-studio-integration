@@ -4,6 +4,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -31,6 +32,7 @@ public final class ConfigGroupCatalog {
 
 	private static Map<String, Class<? extends ConfigGroup>> groupsByName;
 	private static Set<Class<?>> parameterSetClasses;
+	private static final Map<Class<?>, Boolean> knowsParameterSets = new HashMap<>();
 
 	private ConfigGroupCatalog() {
 	}
@@ -122,6 +124,11 @@ public final class ConfigGroupCatalog {
 	/** Reads the config file with its modules typed; see {@link #readTyped(Supplier, Consumer)}. */
 	public static Config loadTyped(String path) {
 		return readTyped(ConfigUtils::createConfig, config -> ConfigUtils.loadConfig(config, path));
+	}
+
+	/** Whether the group can make any parameter sets; remembered for each class, unlike {@link #parameterSetTypes}. */
+	static synchronized boolean knowsParameterSets(ConfigGroup group) {
+		return knowsParameterSets.computeIfAbsent(group.getClass(), c -> !parameterSetTypes(group).isEmpty());
 	}
 
 	/** The types of parameter sets that the group can make, sorted. */

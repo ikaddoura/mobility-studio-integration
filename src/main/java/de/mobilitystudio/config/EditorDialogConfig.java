@@ -2,13 +2,18 @@ package de.mobilitystudio.config;
 
 
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.ByteArrayInputStream;
@@ -18,7 +23,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,22 +32,28 @@ import java.util.TreeMap;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
-import javax.swing.ImageIcon;
+import javax.swing.DefaultListCellRenderer;
+import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
-import javax.swing.JTabbedPane;
+import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
-import javax.swing.UIManager;
 import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
+import javax.swing.Scrollable;
+import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
-import javax.swing.border.TitledBorder;
 
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
@@ -54,6 +65,8 @@ import org.matsim.core.config.groups.RoutingConfigGroup.TeleportedModeParams;
 import org.matsim.core.config.groups.ScoringConfigGroup.ActivityParams;
 import org.matsim.core.config.groups.ScoringConfigGroup.ModeParams;
 import org.matsim.core.config.groups.ScoringConfigGroup.ScoringParameterSet;
+
+import com.formdev.flatlaf.FlatClientProperties;
 
 import de.mobilitystudio.gui.Theme;
 
@@ -67,7 +80,16 @@ public class EditorDialogConfig extends JDialog {
     private final Config configToEdit;
     private final Config backupConfig;
     private boolean applied = false;
-    private JTabbedPane tabbedPane;
+    /** The modules at the left; the page of the selected one is shown at the right. */
+    private final DefaultListModel<String> moduleNames = new DefaultListModel<>();
+    private final JList<String> moduleList = new JList<>(moduleNames);
+    private final CardLayout pageLayout = new CardLayout();
+    private final JPanel pagePanel = new JPanel(pageLayout);
+    private final Map<String, JScrollPane> pages = new HashMap<>();
+    /** The text colours of modules in the list that differ from the usual one. */
+    private final Map<String, Color> moduleColors = new HashMap<>();
+    /** The parameter sets the user has unfolded or folded. */
+    private final Map<ConfigGroup, Boolean> expandedSets = new IdentityHashMap<>();
     private Map<ConfigGroup, Map<String, JTextField>> paramGroupFieldsMap;
     private final String configFilePath;
     private JCheckBox showCommentsSwitch;
@@ -90,7 +112,7 @@ public class EditorDialogConfig extends JDialog {
         setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() { @Override public void windowClosing(WindowEvent e) { onCancel(); }});
         pack();
-        setSize(Math.min(getWidth() + 150, 1200), Math.min(getHeight() + 150, 900));
+        setSize(1100, 800);
     }
     
     private void saveConfigToFile() {
@@ -136,8 +158,7 @@ public class EditorDialogConfig extends JDialog {
                             JOptionPane.ERROR_MESSAGE);
                         
                         // Highlight the problematic field for the user
-                        field.requestFocusInWindow();
-                        field.selectAll();
+                        reveal(field);
                         
                         return false; // Abort the save operation
                     }
@@ -184,19 +205,29 @@ public class EditorDialogConfig extends JDialog {
         setLayout(new BorderLayout(10, 10));
         ((JPanel) getContentPane()).setBorder(new EmptyBorder(10, 10, 10, 10));
                         
-        tabbedPane = new JTabbedPane();
+        moduleList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        moduleList.setCellRenderer(new DefaultListCellRenderer() {
+            private static final long serialVersionUID = 1L;
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean selected, boolean focus) {
+                super.getListCellRendererComponent(list, value, index, selected, focus);
+                setBorder(new EmptyBorder(5, 10, 5, 10));
+                Color color = moduleColors.get(value);
+                if (color != null && !selected) setForeground(color);
+                return this;
+            }
+        });
+        moduleList.addListSelectionListener(e -> {
+            String selected = moduleList.getSelectedValue();
+            if (selected != null) pageLayout.show(pagePanel, selected);
+        });
 
-        // Explicitly set the multi-row layout policy ---
-        // This ensures that tabs will wrap into new rows when they don't fit.
-        tabbedPane.setTabLayoutPolicy(JTabbedPane.WRAP_TAB_LAYOUT);
-
-        // Add separator lines between tabs for a cleaner look ---
-        // This is a hint for modern Look-and-Feels to draw vertical lines.
-        tabbedPane.putClientProperty("JTabbedPane.showTabSeparators", true);
-        // Adds a 1-pixel gray line just below the tab area, separating it from the content.
-        // tabbedPane.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Color.LIGHT_GRAY));
-        
-        add(tabbedPane, BorderLayout.CENTER);
+        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JScrollPane(moduleList,
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER), pagePanel);
+        splitPane.setBorder(BorderFactory.createEmptyBorder());
+        splitPane.setDividerLocation(230);
+        splitPane.setResizeWeight(0);
+        add(splitPane, BorderLayout.CENTER);
 
         JButton okButton = new JButton("OK");
         JButton applyButton = new JButton("Apply");
@@ -386,7 +417,7 @@ public class EditorDialogConfig extends JDialog {
 
         // 8. Add all the selected modules to the config.
         if (result == JOptionPane.OK_OPTION) {
-            boolean modulesWereAdded = false;
+            String addedModule = null;
             for (JCheckBox checkBox : allCheckBoxes) {
                 if (checkBox.isSelected()) {
                     String selectedName = checkBox.getText();
@@ -396,8 +427,7 @@ public class EditorDialogConfig extends JDialog {
                             ConfigGroup newGroup = selectedClass.getDeclaredConstructor().newInstance();
                             if (!configToEdit.getModules().containsKey(newGroup.getName())) {
                                 configToEdit.addModule(newGroup);
-                                modulesWereAdded = true;
-                                
+                                if (addedModule == null) addedModule = newGroup.getName();
                             }
                         } catch (Exception e) {
                             JOptionPane.showMessageDialog(this, "Failed to create and add module '" + selectedName + "'.\n\nError: " + e.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
@@ -407,8 +437,9 @@ public class EditorDialogConfig extends JDialog {
             }
             
             // 9. Refresh the UI once after all modules have been added.
-            if (modulesWereAdded) {
+            if (addedModule != null) {
                 saveAndRefresh();
+                moduleList.setSelectedValue(addedModule, true);
             }
         }
     }
@@ -424,9 +455,7 @@ public class EditorDialogConfig extends JDialog {
             ConfigGroup newGroup = new ConfigGroup(moduleName);
             configToEdit.addModule(newGroup);
             saveAndRefresh();
-            for (int i=0; i < tabbedPane.getTabCount(); i++) {
-                if (tabbedPane.getTitleAt(i).equals(moduleName)) { tabbedPane.setSelectedIndex(i); break; }
-            }
+            moduleList.setSelectedValue(moduleName, true);
         }
     }
     
@@ -482,29 +511,49 @@ public class EditorDialogConfig extends JDialog {
         }
     }
 
+    /** The button for the parameter sets of a module; {@code null} for a set that knows none, which has only its menu. */
     private JPanel createAddButtonsPanel(final ConfigGroup group, int level) {
-        JPanel addButtonsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 5));
+        boolean untypedModule = level == 0 && group.getClass().equals(ConfigGroup.class);
+        if (level > 0 && !ConfigGroupCatalog.knowsParameterSets(group)) return null;
+
+        JPanel addButtonsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         addButtonsPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        
+        addButtonsPanel.setBorder(new EmptyBorder(8, 0, 4, 0));
+
         JButton addSetButton = new JButton("Add Parameter Set...");
         addSetButton.setToolTipText("Add one of the parameter sets that '" + group.getName() + "' knows, or one of your own");
         addSetButton.addActionListener(e -> onChooseParameterSet(group));
         addButtonsPanel.add(addSetButton);
-        
-        boolean allowParameterEditing = (level > 0) || (level == 0 && group.getClass().equals(ConfigGroup.class));
-        
-        if (allowParameterEditing) {
+
+        if (untypedModule) {
+            addButtonsPanel.add(Box.createHorizontalStrut(8));
             JButton addParamButton = new JButton("Add Parameter...");
             addParamButton.addActionListener(e -> onAddParameter(group));
             addButtonsPanel.add(addParamButton);
             
             if (!group.getParams().isEmpty()) {
+                addButtonsPanel.add(Box.createHorizontalStrut(8));
                 JButton removeParamButton = new JButton("Remove Parameter...");
                 removeParamButton.addActionListener(e -> onRemoveParameter(group));
                 addButtonsPanel.add(removeParamButton);
             }
         }
         return addButtonsPanel;
+    }
+
+    /** The button in the header of a parameter set with what can be added to or removed from it. */
+    private JButton createSetMenuButton(ConfigGroup set) {
+        JPopupMenu menu = new JPopupMenu();
+        menu.add("Add Parameter...").addActionListener(e -> onAddParameter(set));
+        JMenuItem removeItem = menu.add("Remove Parameter...");
+        removeItem.setEnabled(!set.getParams().isEmpty());
+        removeItem.addActionListener(e -> onRemoveParameter(set));
+        menu.addSeparator();
+        menu.add("Add Parameter Set...").addActionListener(e -> onChooseParameterSet(set));
+
+        JButton button = createHeaderButton("\u22EF", "Add or remove parameters");
+        button.addActionListener(e -> menu.show(button, 0, button.getHeight()));
+        return button;
     }
     
     private static final String CUSTOM_SET = "Custom parameter set...";
@@ -574,6 +623,8 @@ public class EditorDialogConfig extends JDialog {
                         JOptionPane.WARNING_MESSAGE);
                 return;
             }
+            expandedSets.put(newSet, true);
+            expandedSets.put(parentGroup, true);
             saveAndRefresh();
         } catch (IllegalStateException e) {
             // e.g. DRT takes only one insertion search: the other one has to go first.
@@ -584,62 +635,102 @@ public class EditorDialogConfig extends JDialog {
         }
     }
 
-    private void addConfigGroupToPanel(JPanel container, final ConfigGroup group, final ConfigGroup parentGroup, final ConfigGroup defaultGroup, int level) {
-        JPanel groupPanel = new JPanel(new BorderLayout(5, 5));
-        groupPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        if (level == 0) {
-            JPanel headerPanel = new JPanel(new BorderLayout());
-            JLabel moduleHeaderLabel = new JLabel("Module: " + group.getName() + " (" + group.getClass().getSimpleName() + ")");
-            moduleHeaderLabel.setFont(moduleHeaderLabel.getFont().deriveFont(Font.BOLD, 14f));
-            headerPanel.add(moduleHeaderLabel, BorderLayout.CENTER);
-            
-            if (!this.defaultModuleNames.contains(group.getName())) {
-                JButton removeModuleButton = createRemoveButton("Remove this entire module");
-                removeModuleButton.addActionListener(e -> {
-                    if (JOptionPane.showConfirmDialog(this, "Permanently remove module '" + group.getName() + "' and all its settings?", "Confirm", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION) {
-                        configToEdit.removeModule(group.getName());
-                        saveAndRefresh();
-                    }
-                });
-                headerPanel.add(removeModuleButton, BorderLayout.EAST);
-            }
-            
-            headerPanel.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.color(0x808080, 0x5A5A5A)));
-            groupPanel.add(headerPanel, BorderLayout.NORTH);
-            groupPanel.setBorder(new EmptyBorder(10, 0, 10, 0));
-        } else {
-            String title = " " + getSetIdentifier(group) + " ";
-            groupPanel.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), title, TitledBorder.LEADING, TitledBorder.TOP, null, Theme.color(0x0000B2, 0x8CB4FF)));
-            JButton removeSetButton = createRemoveButton("Remove this parameter set");
-            removeSetButton.addActionListener(e -> {
-                if (JOptionPane.showConfirmDialog(this, "Remove set '" + getSetIdentifier(group) + "'?", "Confirm", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
-                    parentGroup.removeParameterSet(group);
+    /** The content of a module's page: its parameters, then its parameter sets. */
+    private JPanel createModulePanel(ConfigGroup module, ConfigGroup defaultGroup) {
+        JLabel nameLabel = new JLabel(module.getName());
+        nameLabel.setFont(nameLabel.getFont().deriveFont(Font.BOLD, 18f));
+        JLabel classLabel = new JLabel(module.getClass().getSimpleName());
+        classLabel.setForeground(CollapsibleCard.mutedColor());
+        classLabel.setBorder(new EmptyBorder(0, 10, 0, 0));
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        if (module.getParameterSets().values().stream().anyMatch(sets -> !sets.isEmpty())) {
+            JButton expandButton = createHeaderButton("Expand all", "Show the parameters of all parameter sets");
+            expandButton.addActionListener(e -> setAllExpanded(pages.get(module.getName()), true));
+            actions.add(expandButton);
+            JButton collapseButton = createHeaderButton("Collapse all", "Hide the parameters of all parameter sets");
+            collapseButton.addActionListener(e -> setAllExpanded(pages.get(module.getName()), false));
+            actions.add(collapseButton);
+        }
+        if (!this.defaultModuleNames.contains(module.getName())) {
+            JButton removeModuleButton = createHeaderButton("Remove module", "Remove this entire module");
+            removeModuleButton.setForeground(Theme.color(0xC62828, 0xFF7070));
+            removeModuleButton.addActionListener(e -> {
+                if (JOptionPane.showConfirmDialog(this, "Permanently remove module '" + module.getName() + "' and all its settings?", "Confirm", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION) {
+                    configToEdit.removeModule(module.getName());
                     saveAndRefresh();
                 }
             });
-            JPanel headerPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-            headerPanel.setOpaque(false);
-            headerPanel.add(removeSetButton);
-            groupPanel.add(headerPanel, BorderLayout.NORTH);
+            actions.add(removeModuleButton);
         }
 
-        // Pass the corresponding 'defaultGroup' to the panel creator.
-        JPanel simpleParamsPanel = createSimpleParamsPanel(group, defaultGroup);
-        if (simpleParamsPanel.getComponentCount() > 0) groupPanel.add(simpleParamsPanel, BorderLayout.CENTER);
-        
-        JPanel childrenAndButtonsPanel = new JPanel();
-        childrenAndButtonsPanel.setLayout(new BoxLayout(childrenAndButtonsPanel, BoxLayout.Y_AXIS));
-        childrenAndButtonsPanel.setBorder(new EmptyBorder(0, 20, 0, 0));
-        childrenAndButtonsPanel.setOpaque(false);
-        
+        JPanel headerPanel = new JPanel(new BorderLayout());
+        headerPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        headerPanel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.color(0xD0D5DC, 0x55595C)), new EmptyBorder(0, 0, 8, 0)));
+        headerPanel.add(nameLabel, BorderLayout.WEST);
+        headerPanel.add(classLabel, BorderLayout.CENTER);
+        headerPanel.add(actions, BorderLayout.EAST);
+
+        JPanel modulePanel = new JPanel();
+        modulePanel.setLayout(new BoxLayout(modulePanel, BoxLayout.Y_AXIS));
+        modulePanel.add(headerPanel);
+        modulePanel.add(Box.createVerticalStrut(10));
+        addGroupContent(modulePanel, module, defaultGroup, 0);
+        return modulePanel;
+    }
+
+    /** Adds the parameters of the module or parameter set, then its (nested) parameter sets. */
+    private void addGroupContent(JPanel container, ConfigGroup group, ConfigGroup defaultGroup, int level) {
+        JPanel simpleParamsPanel = createSimpleParamsPanel(group, defaultGroup, level);
+        simpleParamsPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        if (simpleParamsPanel.getComponentCount() > 0) container.add(simpleParamsPanel);
         JPanel addButtonsPanel = createAddButtonsPanel(group, level);
-        
-        childrenAndButtonsPanel.add(addButtonsPanel);
-        // Pass the 'defaultGroup' (which acts as the default parent) to the child finder.
-        findAndDisplayChildSets(childrenAndButtonsPanel, group, defaultGroup, level);
-        if (childrenAndButtonsPanel.getComponentCount() > 0) groupPanel.add(childrenAndButtonsPanel, BorderLayout.SOUTH);
-        
-        container.add(groupPanel);
+        if (addButtonsPanel != null) container.add(addButtonsPanel);
+        addParameterSets(container, group, defaultGroup, level);
+    }
+
+    private CollapsibleCard createSetCard(ConfigGroup set, ConfigGroup parentGroup, ConfigGroup defaultGroup, boolean expanded, int level) {
+        JPanel content = new JPanel();
+        content.setOpaque(false);
+        content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
+        addGroupContent(content, set, defaultGroup, level);
+
+        JButton removeSetButton = createHeaderButton("\u2715", "Remove this parameter set");
+        removeSetButton.addActionListener(e -> {
+            if (JOptionPane.showConfirmDialog(this, "Remove set '" + getSetTitle(set) + "'?", "Confirm", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+                parentGroup.removeParameterSet(set);
+                saveAndRefresh();
+            }
+        });
+        return new CollapsibleCard(getSetTitle(set), () -> getSetSummary(set), content,
+                expandedSets.getOrDefault(set, expanded), nowExpanded -> expandedSets.put(set, nowExpanded),
+                createSetMenuButton(set), removeSetButton);
+    }
+
+    private static void setAllExpanded(Container container, boolean expanded) {
+        for (Component c : container.getComponents()) {
+            if (c instanceof CollapsibleCard card) card.setExpanded(expanded);
+            if (c instanceof Container inner) setAllExpanded(inner, expanded);
+        }
+    }
+
+    /** Brings the field into view, on whatever page and in whatever folded parameter set it is, and selects its text. */
+    private void reveal(JTextField field) {
+        for (Container c = field.getParent(); c != null; c = c.getParent()) {
+            if (c instanceof CollapsibleCard card) card.setExpanded(true);
+            for (Map.Entry<String, JScrollPane> page : pages.entrySet()) {
+                if (page.getValue() == c) moduleList.setSelectedValue(page.getKey(), true);
+            }
+        }
+        // After the error message and what else is waiting.
+        SwingUtilities.invokeLater(() -> {
+            validate();
+            // Asked of the panel: a text field scrolls only its own text.
+            ((JComponent) field.getParent()).scrollRectToVisible(field.getBounds());
+            field.requestFocusInWindow();
+            field.selectAll();
+        });
     }
     
     private Config cloneConfig(Config original) {
@@ -742,58 +833,54 @@ public class EditorDialogConfig extends JDialog {
     }
 
     private void populateConfigData() {
-        int selectedIndex = tabbedPane.getSelectedIndex();
-        tabbedPane.removeAll();
+        String selectedModule = moduleList.getSelectedValue();
+        Map<String, Point> scrollPositions = new HashMap<>();
+        pages.forEach((name, page) -> scrollPositions.put(name, page.getViewport().getViewPosition()));
+
+        moduleNames.clear();
+        moduleColors.clear();
+        pages.clear();
+        pagePanel.removeAll();
         paramGroupFieldsMap.clear();
-        List<String> moduleNames = new ArrayList<>(configToEdit.getModules().keySet());
-        moduleNames.sort(String.CASE_INSENSITIVE_ORDER);
-        int tabIndex = 0;
-        for (String moduleName : moduleNames) {
+        List<String> names = new ArrayList<>(configToEdit.getModules().keySet());
+        names.sort(String.CASE_INSENSITIVE_ORDER);
+        for (String moduleName : names) {
             ConfigGroup group = configToEdit.getModules().get(moduleName);
             if (group == null) continue;
+            JScrollPane page;
             try {
-                JPanel moduleTabContentPanel = createModuleTabPanel(group);
-                JScrollPane scrollPane = new JScrollPane(moduleTabContentPanel, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-                scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-                scrollPane.setBorder(BorderFactory.createEmptyBorder());
-                tabbedPane.addTab(moduleName, scrollPane);
-
+                page = createModulePage(group);
                 if (this.showReducedConfig) {
-                    if (hasChanges(group)) {
-                        // This tab has changes, so we can give it a distinct color (e.g., blue)
-                        // to indicate that it has modified parameters.
-                        tabbedPane.setForegroundAt(tabIndex, Theme.color(0x0000FF, 0x7AA6FF));
-                    } else {
-                        // This tab has no changes from the default, so we gray it out
-                        // to indicate that it contains only default values.
-                        tabbedPane.setForegroundAt(tabIndex, Theme.color(0xC0C0C0, 0x777777));
-                    }
-                } else {
-                    // If not in reduced config mode, all tabs have the theme's text colour.
-                    tabbedPane.setForegroundAt(tabIndex, UIManager.getColor("TabbedPane.foreground"));
+                    // Modules with changes stand out, those with only default values are grayed out.
+                    moduleColors.put(moduleName, hasChanges(group) ? Theme.color(0x0000FF, 0x7AA6FF) : Theme.color(0xA0A0A0, 0x777777));
                 }
-                tabIndex++;
             } catch (Exception ex) {
-                addErrorTab(moduleName, group, ex);
+                page = createErrorPage(moduleName, ex);
+                moduleColors.put(moduleName, Theme.color(0xB20000, 0xFF8080));
             }
+            pages.put(moduleName, page);
+            pagePanel.add(page, moduleName);
+            moduleNames.addElement(moduleName);
         }
-        if (selectedIndex >= 0 && selectedIndex < tabbedPane.getTabCount()) {
-            tabbedPane.setSelectedIndex(selectedIndex);
-        }
+
+        if (selectedModule != null && pages.containsKey(selectedModule)) moduleList.setSelectedValue(selectedModule, true);
+        else if (!moduleNames.isEmpty()) moduleList.setSelectedIndex(0);
         revalidate();
         repaint();
+        // Where the user was before. Hidden pages have no layout, and start at the top.
+        validate();
+        Point position = scrollPositions.get(moduleList.getSelectedValue());
+        if (position != null) pages.get(moduleList.getSelectedValue()).getViewport().setViewPosition(position);
     }
-    
-    private JButton createRemoveButton(String tooltip) {
-        JButton removeButton;
-        java.net.URL iconURL = getClass().getResource("/org/matsim/studio/icons/remove.png");
-        if (iconURL != null) removeButton = new JButton(new ImageIcon(iconURL));
-        else { removeButton = new JButton("X"); removeButton.setForeground(Theme.color(0xFF0000, 0xFF7070)); }
-        removeButton.setToolTipText(tooltip);
-        removeButton.setMargin(new Insets(0, 2, 0, 2));
-        removeButton.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
-        removeButton.setContentAreaFilled(false);
-        return removeButton;
+
+    /** A small button without a frame, for headers. */
+    private static JButton createHeaderButton(String text, String tooltip) {
+        JButton button = new JButton(text);
+        button.setToolTipText(tooltip);
+        button.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
+        button.setForeground(CollapsibleCard.mutedColor());
+        button.setFocusable(false);
+        return button;
     }
 
     private void onCancel() {
@@ -803,14 +890,7 @@ public class EditorDialogConfig extends JDialog {
         dispose();
     }
     
-    private void findAndDisplayChildSets(JPanel container, ConfigGroup group, ConfigGroup defaultParent, int level) {
-        Map<String, ? extends Collection<? extends ConfigGroup>> paramSets = group.getParameterSets();
-        if (paramSets == null) return;
-
-        List<ConfigGroup> allSets = new ArrayList<>();
-        paramSets.values().forEach(allSets::addAll);
-        allSets.sort(Comparator.comparing(this::getSetIdentifier));
-
+    private void addParameterSets(JPanel container, ConfigGroup group, ConfigGroup defaultParent, int level) {
         // For comparison, create a map of the default children for easy lookup.
         // This is only needed in reduced config mode.
         Map<String, ConfigGroup> defaultChildrenById = new HashMap<>();
@@ -822,24 +902,61 @@ public class EditorDialogConfig extends JDialog {
             }
         }
 
-        for (ConfigGroup paramSet : allSets) {
-            // Find the corresponding default child for this specific paramSet.
-            ConfigGroup defaultChild = defaultChildrenById.get(getSetIdentifier(paramSet));
+        Map<String, List<ConfigGroup>> setsByType = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        int numberOfSets = 0;
+        for (Map.Entry<String, ? extends Collection<? extends ConfigGroup>> entry : group.getParameterSets().entrySet()) {
+            for (ConfigGroup paramSet : entry.getValue()) {
+                ConfigGroup defaultChild = defaultChildrenById.get(getSetIdentifier(paramSet));
+                // A set has changes if it's new (no default child) or if it's different from the default.
+                if (this.showReducedConfig && defaultChild != null && !areDifferent(paramSet, defaultChild)) continue;
+                setsByType.computeIfAbsent(entry.getKey(), type -> new ArrayList<>()).add(paramSet);
+                numberOfSets++;
+            }
+        }
 
-            // A set has changes if it's new (no default child) or if it's different from the default.
-            // We display the parameter set if we are not in reduced mode OR if it has changes.
-            if (!this.showReducedConfig || defaultChild == null || areDifferent(paramSet, defaultChild)) {
-                // Note the last parameter in the recursive call: we pass the found 'defaultChild'.
-                addConfigGroupToPanel(container, paramSet, group, defaultChild, level + 1);
+        // Several sets are folded, for an overview; a few in the reduced config are not.
+        boolean expanded = numberOfSets <= (this.showReducedConfig ? 5 : 1);
+        List<Map.Entry<String, List<ConfigGroup>>> types = new ArrayList<>(setsByType.entrySet());
+        // Long lists last: scoring may have hundreds of activityParams, which would hide the few modeParams.
+        types.sort(Comparator.comparing(entry -> entry.getValue().size() > 30));
+        for (Map.Entry<String, List<ConfigGroup>> entry : types) {
+            List<ConfigGroup> sets = entry.getValue();
+            sets.sort(Comparator.comparing(this::getSetTitle));
+
+            // Not for a single set that is called as its type, e.g. prebooking.
+            if (sets.size() > 1 || !getSetTitle(sets.get(0)).equals(entry.getKey())) {
+                JLabel typeLabel = new JLabel(sets.size() > 1 ? entry.getKey() + " (" + sets.size() + ")" : entry.getKey());
+                typeLabel.setForeground(CollapsibleCard.mutedColor());
+                typeLabel.setBorder(new EmptyBorder(10, 2, 0, 0));
+                typeLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+                container.add(typeLabel);
+            }
+            for (ConfigGroup paramSet : sets) {
+                container.add(Box.createVerticalStrut(6));
+                // Note the recursion: the card gets the found default child, for its own sets.
+                container.add(createSetCard(paramSet, group, defaultChildrenById.get(getSetIdentifier(paramSet)), expanded, level + 1));
             }
         }
     }
 
-    private JPanel createModuleTabPanel(ConfigGroup group) {
-        JPanel containerPanel = new JPanel();
-        containerPanel.setLayout(new BoxLayout(containerPanel, BoxLayout.Y_AXIS));
-        containerPanel.setBorder(new EmptyBorder(10, 10, 10, 10));
+    /** A panel as wide as the window part it is shown in, however wide its content would like to be. */
+    private static class PagePanel extends JPanel implements Scrollable {
+        private static final long serialVersionUID = 1L;
 
+        PagePanel(JComponent content) {
+            super(new BorderLayout());
+            setBorder(new EmptyBorder(6, 16, 16, 16));
+            add(content, BorderLayout.NORTH);
+        }
+
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) { return 16; }
+        @Override public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) { return visible.height; }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() { return false; }
+    }
+
+    private JScrollPane createModulePage(ConfigGroup group) {
         ConfigGroup defaultGroup = null;
         // We only need to create the default group if we are in reduced config mode.
         if (this.showReducedConfig) {
@@ -848,18 +965,20 @@ public class EditorDialogConfig extends JDialog {
                 defaultGroup = group.getClass().getDeclaredConstructor().newInstance();
             } catch (Exception e) {
                 System.err.println("Could not create default instance for module " + group.getName() +
-                                   ". Reduced config view may not be accurate for this tab. Error: " + e.getMessage());
+                                   ". Reduced config view may not be accurate for this module. Error: " + e.getMessage());
             }
         }
 
         // Pass the newly created defaultGroup into the main panel builder.
-        addConfigGroupToPanel(containerPanel, group, null, defaultGroup, 0);
-        containerPanel.add(Box.createVerticalGlue());
-        return containerPanel;
+        JScrollPane scrollPane = new JScrollPane(new PagePanel(createModulePanel(group, defaultGroup)),
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scrollPane.setBorder(BorderFactory.createEmptyBorder());
+        return scrollPane;
     }
 
-    private JPanel createSimpleParamsPanel(ConfigGroup group, final ConfigGroup defaultConfig) {
+    private JPanel createSimpleParamsPanel(ConfigGroup group, final ConfigGroup defaultConfig, int level) {
         JPanel panel = new JPanel(new GridBagLayout());
+        panel.setOpaque(false);
         if (group.getParams().isEmpty()) return panel;
 
         // This method now uses the passed-in 'defaultConfig' for comparison.
@@ -886,15 +1005,18 @@ public class EditorDialogConfig extends JDialog {
 
             gbc.gridy = gridY;
             gbc.gridwidth = 1;
-            JLabel paramNameLabel = new JLabel(paramName + ":");
+            JLabel paramNameLabel = new JLabel(paramName);
+            // The fields start at the same place in all parameter sets of a level.
+            Dimension labelSize = paramNameLabel.getPreferredSize();
+            paramNameLabel.setPreferredSize(new Dimension(Math.max(labelSize.width, 250), labelSize.height));
             gbc.gridx = 0;
             gbc.fill = GridBagConstraints.NONE;
-            gbc.weightx = 0.3;
+            gbc.weightx = 0;
             panel.add(paramNameLabel, gbc);
-            JTextField valueField = new JTextField(paramValue != null ? paramValue : "", 35);
+            JTextField valueField = new JTextField(paramValue != null ? paramValue : "", 20);
             gbc.gridx = 1;
             gbc.fill = GridBagConstraints.HORIZONTAL;
-            gbc.weightx = 0.7;
+            gbc.weightx = 1;
             panel.add(valueField, gbc);
             paramNameLabel.setLabelFor(valueField);
             fieldsForThisGroup.put(paramName, valueField);
@@ -907,7 +1029,7 @@ public class EditorDialogConfig extends JDialog {
                 gbc.gridx = 0;
                 gbc.gridwidth = 2;
                 gbc.insets = new Insets(0, 4, 8, 4);
-                String formattedComment = "<html><p style=\"width:500px;\"><i>" + comment.replace("\n", "<br>") + "</i></p></html>";
+                String formattedComment = "<html><p style=\"width:" + (480 - 30 * level) + "px;\"><i>" + comment.replace("\n", "<br>") + "</i></p></html>";
                 JLabel commentLabel = new JLabel(formattedComment);
                 commentLabel.setForeground(Theme.color(0x808080, 0xA0A0A0));
                 panel.add(commentLabel, gbc);
@@ -920,7 +1042,12 @@ public class EditorDialogConfig extends JDialog {
         paramGroupFieldsMap.put(group, fieldsForThisGroup);
 
         if (gridY == 0 && this.showReducedConfig) {
-            panel.add(new JLabel("No parameters have been changed from their default values."));
+            JLabel noChangesLabel = new JLabel("No parameters have been changed from their default values.");
+            noChangesLabel.setForeground(CollapsibleCard.mutedColor());
+            gbc.gridx = 0;
+            gbc.gridy = 0;
+            gbc.weightx = 1;
+            panel.add(noChangesLabel, gbc);
         }
 
         return panel;
@@ -936,6 +1063,30 @@ public class EditorDialogConfig extends JDialog {
         String mode = set.getParams().get("mode");
         if (mode != null && !mode.isEmpty() && !mode.equals(set.getName())) return set.getName() + ": " + mode;
         return set.getName();
+    }
+    
+    /** What a parameter set is called in the editor. */
+    private String getSetTitle(ConfigGroup set) {
+        String identifier = getSetIdentifier(set);
+        if (identifier != null && !identifier.isBlank()) return identifier;
+        return set instanceof ScoringParameterSet ? "default subpopulation" : "(unnamed)";
+    }
+
+    /** The parameters, if a set has them, that tell it from others of its type. */
+    private static final String[] SUMMARY_PARAMS = { "name", "subpopulation", "weight", "typicalDuration", "constant",
+            "marginalUtilityOfTraveling_util_hr", "teleportedModeSpeed", "teleportedModeFreespeedFactor" };
+
+    private String getSetSummary(ConfigGroup set) {
+        Map<String, JTextField> fields = paramGroupFieldsMap.getOrDefault(set, Map.of());
+        Map<String, String> params = set.getParams();
+        List<String> parts = new ArrayList<>();
+        for (String name : SUMMARY_PARAMS) {
+            // As edited, not only as applied.
+            String value = fields.containsKey(name) ? fields.get(name).getText() : params.get(name);
+            if (value == null || value.isBlank() || value.equals("null") || value.equals("undefined")) continue;
+            parts.add(name.replace("_util_hr", "") + " " + value);
+        }
+        return String.join("  \u00B7  ", parts);
     }
     
     private static boolean hasIdentifier(ConfigGroup set) {
@@ -1051,17 +1202,15 @@ public class EditorDialogConfig extends JDialog {
         return false;
     }
     
-    private void addErrorTab(String moduleName, ConfigGroup group, Exception ex) {
-        JPanel errorPanel = new JPanel(new BorderLayout());
-        errorPanel.setBorder(new EmptyBorder(15, 15, 15, 15));
+    private JScrollPane createErrorPage(String moduleName, Exception ex) {
         JTextArea errorArea = new JTextArea("Warning: The configuration module '" + moduleName + "' could not be processed correctly.\n\nDetails: " + ex.toString());
         errorArea.setEditable(false);
         errorArea.setLineWrap(true);
         errorArea.setWrapStyleWord(true);
         errorArea.setForeground(Theme.color(0xB20000, 0xFF8080));
         errorArea.setBackground(getBackground());
-        errorPanel.add(new JScrollPane(errorArea), BorderLayout.CENTER);
-        tabbedPane.addTab("<html><font color='red'>" + moduleName + " (Error)</font></html>", errorPanel);
+        errorArea.setBorder(new EmptyBorder(15, 15, 15, 15));
+        return new JScrollPane(errorArea);
     }
     
     public boolean isApplied() { return applied; }
