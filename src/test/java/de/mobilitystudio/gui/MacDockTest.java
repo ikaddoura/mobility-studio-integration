@@ -29,9 +29,10 @@ class MacDockTest {
 
 	@Test
 	@EnabledOnOs(OS.MAC)
-	void aRunIsAnApplicationOfItsNameThatUsesTheGivenJava() throws Exception {
+	void theExecutableOfARunHasItsNameAndUsesTheGivenJava() throws Exception {
 		MacDock.Launcher launcher = MacDock.launcher(JAVA, "MATSim run A & B");
-		assertTrue(launcher.command().get(0).endsWith("/MATSim run A & B.app/Contents/MacOS/java"), launcher.command().get(0));
+		// The Dock goes by the file name of the executable.
+		assertEquals("MATSim run A & B", Path.of(launcher.command().get(0)).getFileName().toString());
 
 		List<String> command = new ArrayList<>(launcher.command());
 		command.addAll(List.of("-XshowSettings:properties", "-version"));
@@ -47,7 +48,7 @@ class MacDockTest {
 
 	@Test
 	@EnabledOnOs(OS.MAC)
-	void aJavaThatCannotBeWrappedIsStartedAsItIs() {
+	void aJavaThatCannotBeCopiedIsStartedAsItIs() {
 		MacDock.Launcher launcher = MacDock.launcher("/missing/bin/java", "MATSim run x");
 		assertEquals("/missing/bin/java", launcher.command().get(0));
 		launcher.close();

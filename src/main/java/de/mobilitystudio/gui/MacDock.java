@@ -64,7 +64,7 @@ final class MacDock {
 	static String runName(String runId, File outputDirectory) {
 		boolean hasId = runId != null && !runId.isBlank() && !runId.equals("null");
 		String name = hasId ? runId.trim() : outputDirectory.getName();
-		// It becomes the name of a folder, see launcher().
+		// It becomes the name of a file, see namedCopy().
 		name = name.replaceAll("[/:\\p{Cntrl}]", "_");
 		if (name.length() > MAX_NAME_LENGTH) name = name.substring(0, MAX_NAME_LENGTH);
 		return (RUN_NAME + " " + name).trim();
@@ -98,50 +98,30 @@ final class MacDock {
 			log.warn("Could not write the Dock icon for the run: " + e.getMessage());
 		}
 		try {
-			command.set(0, createApp(directory, java, runName).toString());
+			command.set(0, namedCopy(directory, java, runName).toString());
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 		} catch (IOException | RuntimeException e) {
-			log.warn("Could not create the application for the run, the Dock may call it 'java': " + e.getMessage());
+			log.warn("Could not give the run its name, the Dock calls it 'java': " + e.getMessage());
 		}
 		return new Launcher(command, directory);
 	}
 
 	/**
-	 * Wraps Java in an application of the given name. The option for the name is not enough: macOS knows the process
-	 * by the path of its executable, which is that of "java".
-	 *
-	 * @return the Java executable in the application
+	 * Copies the Java executable to a file of the given name: the Dock calls a program by its file name, whatever
+	 * -Xdock:name says (that is for the menu bar). A link would not do, macOS resolves it to "java".
 	 */
-	private static Path createApp(Path directory, String java, String name) throws IOException, InterruptedException {
+	private static Path namedCopy(Path directory, String java, String name) throws IOException, InterruptedException {
 		Path original = Path.of(java).toRealPath();
 		Path lib = original.resolveSibling("../lib").normalize();
 		if (!Files.isDirectory(lib)) throw new IOException("no Java runtime around " + original);
 
-		Path contents = directory.resolve(name + ".app").resolve("Contents");
-		Path executable = contents.resolve("MacOS").resolve("java");
-		Files.createDirectories(executable.getParent());
+		Path executable = Files.createDirectory(directory.resolve("bin")).resolve(name);
 		Files.copy(original, executable, StandardCopyOption.COPY_ATTRIBUTES);
 		// Where the executable looks for its runtime; java.home is that of the original.
-		Files.createSymbolicLink(contents.resolve("lib"), lib);
-		String xmlName = name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-		Files.writeString(contents.resolve("Info.plist"), """
-				<?xml version="1.0" encoding="UTF-8"?>
-				<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-				<plist version="1.0">
-				<dict>
-					<key>CFBundleName</key><string>%1$s</string>
-					<key>CFBundleDisplayName</key><string>%1$s</string>
-					<key>CFBundleExecutable</key><string>java</string>
-					<key>CFBundleIdentifier</key><string>de.mobilitystudio.matsim.run</string>
-					<key>CFBundlePackageType</key><string>APPL</string>
-					<key>NSHighResolutionCapable</key><true/>
-				</dict>
-				</plist>
-				""".formatted(xmlName));
+		Files.createSymbolicLink(directory.resolve("lib"), lib);
 
-		// The signature of the original does not go with the Info.plist: macOS would kill the process.
-		execute("/usr/bin/codesign", "--force", "--sign", "-", executable.toString());
+		// Rather a run called "java" than none.
 		execute(executable.toString(), "-version");
 		return executable;
 	}
